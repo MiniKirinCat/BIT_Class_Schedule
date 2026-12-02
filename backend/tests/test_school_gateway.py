@@ -1,4 +1,6 @@
+import io
 import logging
+from contextlib import redirect_stdout
 from datetime import date
 
 import pytest
@@ -458,6 +460,34 @@ def test_timeout_session_sets_default_and_preserves_override(monkeypatch):
     assert session.get("https://example.test", timeout=3) == "ok"
     assert calls[0][2]["timeout"] == 25
     assert calls[1][2]["timeout"] == 3
+
+
+def test_default_login_suppresses_sdk_console_output(monkeypatch):
+    import bit_login
+
+    class AsciiStdout(io.StringIO):
+        def write(self, text):
+            text.encode("ascii")
+            return super().write(text)
+
+    class FakeLogin:
+        def __init__(self, session):
+            self.session = session
+
+        def login(self, username, password):
+            print("Initializing network...", end=" ", flush=True)
+            print("✅ Done.")
+            return self
+
+        def get_session(self):
+            return self.session
+
+    monkeypatch.setattr(bit_login, "jxzxehall_login", FakeLogin)
+
+    with redirect_stdout(AsciiStdout()):
+        session = _default_login("u", "p")
+
+    assert isinstance(session, TimeoutSession)
 
 
 def test_default_login_uses_timeout_session(monkeypatch):

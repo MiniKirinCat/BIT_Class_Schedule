@@ -526,7 +526,7 @@ def test_publisher_payload_shape_includes_changes_before_and_after(tmp_path):
 
     payload = publisher.payloads[0]
     assert payload["schema_version"] == 2
-    assert payload["app_version"] == "1.5.1"
+    assert payload["app_version"] == "1.5.2"
     assert payload["synced_at"] == NOW.isoformat(timespec="seconds")
     assert payload["sync_interval_days"] == 1
     assert payload["current_term"] == "2025-2026-1"

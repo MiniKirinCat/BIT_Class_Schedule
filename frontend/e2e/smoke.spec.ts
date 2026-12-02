@@ -140,7 +140,7 @@ test('settings shows diagnostics, preflight, and startup controls', async ({ pag
   await expect(page.getByText('测试发布说明')).toBeVisible();
   await expect(page.getByRole('link', { name: '打开发布页面' })).toHaveAttribute(
     'href',
-    /releases\/tag\/v1\.5\.1/,
+    /releases\/tag\/v1\.5\.2/,
   );
 });
 

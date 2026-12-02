@@ -1,5 +1,7 @@
+import io
 import logging
 import re
+from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -72,7 +74,8 @@ def _default_login(username: str, password: str):
     import bit_login
 
     session = TimeoutSession(SCHOOL_REQUEST_TIMEOUT_SECONDS)
-    return bit_login.jxzxehall_login(session=session).login(username, password).get_session()
+    with redirect_stdout(io.StringIO()):
+        return bit_login.jxzxehall_login(session=session).login(username, password).get_session()
 
 
 def _prepare_course_session(session) -> None:
