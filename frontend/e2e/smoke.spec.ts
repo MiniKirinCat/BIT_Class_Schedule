@@ -126,6 +126,7 @@ test('settings shows diagnostics, preflight, and startup controls', async ({ pag
   await page.getByRole('button', { name: '运行环境自检' }).click();
   await expect(page.getByText(/Windows 凭据管理器：可用/)).toBeVisible();
   await expect(page.getByText(/统一身份认证：可访问/)).toBeVisible();
+  await expect(page.getByText(/教学中心直连：可响应/)).toBeVisible();
 
   const startupCard = page.locator('details.advanced-card', { hasText: '启动与退出' });
   await startupCard.locator('summary').click();
@@ -141,6 +142,48 @@ test('settings shows diagnostics, preflight, and startup controls', async ({ pag
     'href',
     /releases\/tag\/v1\.5\.1/,
   );
+});
+
+test('preflight treats unreachable WebVPN as expected only on campus', async ({ page }) => {
+  await page.route('**/api/diagnostics/preflight', async (route) => {
+    await route.fulfill({
+      json: {
+        checked_at: '2026-12-02T12:00:00+08:00',
+        keyring: { available: true, error: null },
+        network: {
+          sso: { reachable: true, status: 200, error: null },
+          course: { reachable: true, status: 302, error: null },
+          webvpn: { reachable: false, status: null, error: 'blocked' },
+          suggested: 'campus',
+        },
+      },
+    });
+  });
+  await page.goto('/');
+  await page.locator('.bottom-nav').getByRole('button', { name: '设置' }).click();
+  await page.locator('details.advanced-card', { hasText: '诊断' }).locator('summary').click();
+  await page.getByRole('button', { name: '运行环境自检' }).click();
+  await expect(page.getByText('WebVPN：不可访问（校园网内可忽略）')).toBeVisible();
+  await expect(page.locator('.preflight-grid')).not.toContainText('blocked');
+
+  await page.unroute('**/api/diagnostics/preflight');
+  await page.route('**/api/diagnostics/preflight', async (route) => {
+    await route.fulfill({
+      json: {
+        checked_at: '2026-12-02T12:00:00+08:00',
+        keyring: { available: true, error: null },
+        network: {
+          sso: { reachable: true, status: 200, error: null },
+          course: { reachable: false, status: null, error: 'blocked' },
+          webvpn: { reachable: false, status: null, error: 'blocked' },
+          suggested: 'unknown',
+        },
+      },
+    });
+  });
+  await page.getByRole('button', { name: '运行环境自检' }).click();
+  await expect(page.locator('.preflight-grid')).toContainText('WebVPN：blocked');
+  await expect(page.getByText('教学中心直连：不可响应')).toBeVisible();
 });
 
 test.describe('desktop workspace', () => {

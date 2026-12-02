@@ -2,13 +2,20 @@ import logging
 from datetime import date
 
 import pytest
+import requests
 from bit_login.config import CONFIG
 
 from app.models import CalendarEntry
 from app.school_gateway import (
+    COURSE_APP_PATHS,
+    SCHOOL_REQUEST_TIMEOUT_SECONDS,
     BitSchoolGateway,
     SchoolError,
+    TimeoutSession,
     _default_fetch_calendar,
+    _default_fetch_courses,
+    _default_login,
+    _prepare_course_session,
     calendar_entry_from_payload,
 )
 
@@ -47,6 +54,16 @@ class FakeSession:
         if isinstance(value, Exception):
             raise value
         return FakeResponse(value)
+
+
+class FakeGetSession:
+    def __init__(self, status=200):
+        self.status = status
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return FakeResponse({}, status=self.status)
 
 
 def test_fetch_combines_schedule_and_calendar():
@@ -372,3 +389,97 @@ def test_non_string_term_is_data_error():
         gateway.fetch("u", "p")
     assert exc.value.code == "DATA_ERROR"
     assert str(exc.value) == "教务系统未返回当前学期"
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://jxzxehallapp.bit.edu.cn",
+        "https://webvpn.bit.edu.cn/https/77726476706e69737468656265737421faef5b842238695c720999bcd6572a216b231105adc27d",
+    ],
+)
+def test_prepare_course_session_uses_selected_route(monkeypatch, base):
+    monkeypatch.setitem(CONFIG["urls"], "active", {"jxzxehall_app": base})
+    session = FakeGetSession()
+
+    _prepare_course_session(session)
+
+    assert [url for url, _ in session.calls] == [
+        f"{base}{path}" for path in COURSE_APP_PATHS
+    ]
+    for _, kwargs in session.calls:
+        assert kwargs["timeout"] == SCHOOL_REQUEST_TIMEOUT_SECONDS
+        assert kwargs["allow_redirects"] is False
+        assert kwargs["headers"] == CONFIG["headers"]["jxzxehall"]
+
+
+def test_prepare_course_session_rejects_auth_redirect(monkeypatch):
+    monkeypatch.setitem(
+        CONFIG["urls"], "active", {"jxzxehall_app": "https://jxzxehallapp.bit.edu.cn"}
+    )
+    with pytest.raises(RuntimeError, match="认证跳转"):
+        _prepare_course_session(FakeGetSession(status=302))
+
+
+def test_default_fetch_courses_prepares_session_first(monkeypatch):
+    import bit_login
+
+    calls = []
+    monkeypatch.setattr(
+        "app.school_gateway._prepare_course_session",
+        lambda session: calls.append("prepare"),
+    )
+
+    class FakeCourseApi:
+        def __init__(self, session):
+            calls.append("course")
+
+        def get_courses(self):
+            calls.append("fetch")
+            return RAW
+
+    monkeypatch.setattr(bit_login.jxzxehall, "course", FakeCourseApi)
+
+    assert _default_fetch_courses(object()) == RAW
+    assert calls == ["prepare", "course", "fetch"]
+
+
+def test_timeout_session_sets_default_and_preserves_override(monkeypatch):
+    calls = []
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        return "ok"
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    session = TimeoutSession(25)
+
+    assert session.get("https://example.test") == "ok"
+    assert session.get("https://example.test", timeout=3) == "ok"
+    assert calls[0][2]["timeout"] == 25
+    assert calls[1][2]["timeout"] == 3
+
+
+def test_default_login_uses_timeout_session(monkeypatch):
+    import bit_login
+
+    captured = {}
+
+    class FakeLogin:
+        def __init__(self, session):
+            captured["session"] = session
+
+        def login(self, username, password):
+            captured["credentials"] = (username, password)
+            return self
+
+        def get_session(self):
+            return captured["session"]
+
+    monkeypatch.setattr(bit_login, "jxzxehall_login", FakeLogin)
+
+    session = _default_login("u", "p")
+
+    assert isinstance(session, TimeoutSession)
+    assert session.default_timeout == SCHOOL_REQUEST_TIMEOUT_SECONDS
+    assert captured["credentials"] == ("u", "p")

@@ -40,7 +40,7 @@ def test_sync_run_payload_computes_duration_and_redacts():
     assert payload["error_code"] == "LOGIN_FAILED"
 
 
-def test_preflight_reports_campus_when_only_sso_is_reachable():
+def test_preflight_reports_unknown_when_only_sso_is_reachable():
     def handler(request):
         if "sso" in str(request.url):
             return httpx.Response(200, text="login")
@@ -55,8 +55,36 @@ def test_preflight_reports_campus_when_only_sso_is_reachable():
     client.close()
     assert result["keyring"]["available"] is True
     assert result["network"]["sso"]["reachable"] is True
+    assert result["network"]["course"]["reachable"] is False
+    assert result["network"]["webvpn"]["reachable"] is False
+    assert result["network"]["suggested"] == "unknown"
+
+
+def test_preflight_reports_campus_when_course_endpoint_responds():
+    def handler(request):
+        if "webvpn" in str(request.url):
+            raise httpx.ConnectError("blocked", request=request)
+        return httpx.Response(302, headers={"location": "https://sso.bit.edu.cn/cas/login"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = run_preflight(FakeCredentials(), client=client)
+    client.close()
+    assert result["network"]["course"]["reachable"] is True
+    assert result["network"]["course"]["status"] == 302
     assert result["network"]["webvpn"]["reachable"] is False
     assert result["network"]["suggested"] == "campus"
+
+
+def test_preflight_does_not_treat_server_errors_as_reachable():
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(503))
+    )
+    result = run_preflight(FakeCredentials(), client=client)
+    client.close()
+    assert result["network"]["course"]["reachable"] is False
+    assert result["network"]["course"]["status"] == 503
+    assert result["network"]["course"]["error"] == "HTTP 503"
+    assert result["network"]["suggested"] == "unknown"
 
 
 def test_preflight_reports_auto_when_both_are_reachable():

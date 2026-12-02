@@ -77,6 +77,7 @@ export interface PreflightResult {
   keyring: { available: boolean; error: string | null };
   network: {
     sso: NetworkProbe;
+    course: NetworkProbe;
     webvpn: NetworkProbe;
     suggested: 'campus' | 'webvpn' | 'auto' | 'unknown';
   };

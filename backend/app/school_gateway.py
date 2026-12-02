@@ -4,12 +4,30 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+import requests
+
 from .models import CalendarEntry, FetchedSchedule
 from .security import redact
 
 TZ = ZoneInfo("Asia/Shanghai")
 CALENDAR_TIMEOUT_SECONDS = 10
+SCHOOL_REQUEST_TIMEOUT_SECONDS = 25
+COURSE_APP_PATHS = (
+    "/jwapp/sys/wdkbby/*default/index.do",
+    "/jwapp/sys/funauthapp/api/getAppConfig/wdkbby-5959167891382285.do",
+    "/jwapp/i18n.do?appName=wdkbby&EMAP_LANG=zh",
+)
 logger = logging.getLogger("next_class.school")
+
+
+class TimeoutSession(requests.Session):
+    def __init__(self, timeout: float = SCHOOL_REQUEST_TIMEOUT_SECONDS):
+        super().__init__()
+        self.default_timeout = timeout
+
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", self.default_timeout)
+        return super().request(method, url, **kwargs)
 
 
 class SchoolError(Exception):
@@ -43,6 +61,8 @@ def _fetch_error_message(exc: Exception) -> str:
         return "教务系统未返回本科课表，请确认账号类型或稍后重试"
     if "未返回当前学期" in text:
         return "教务系统未返回当前学期，请确认账号类型或稍后重试"
+    if "会话初始化" in text:
+        return "教务系统课表会话初始化失败，请检查校园网或 WebVPN 后重试"
     if "未返回 JSON" in text or "接口" in text and "返回" in text:
         return "教务系统返回了无法解析的数据，请稍后重试"
     return "读取课表失败，请稍后重试"
@@ -51,12 +71,31 @@ def _fetch_error_message(exc: Exception) -> str:
 def _default_login(username: str, password: str):
     import bit_login
 
-    return bit_login.jxzxehall_login().login(username, password).get_session()
+    session = TimeoutSession(SCHOOL_REQUEST_TIMEOUT_SECONDS)
+    return bit_login.jxzxehall_login(session=session).login(username, password).get_session()
+
+
+def _prepare_course_session(session) -> None:
+    from bit_login.config import CONFIG
+
+    base = CONFIG["urls"]["active"]["jxzxehall_app"].rstrip("/")
+    headers = CONFIG["headers"]["jxzxehall"]
+    for path in COURSE_APP_PATHS:
+        response = session.get(
+            f"{base}{path}",
+            headers=headers,
+            timeout=SCHOOL_REQUEST_TIMEOUT_SECONDS,
+            allow_redirects=False,
+        )
+        if 300 <= response.status_code < 400:
+            raise RuntimeError("教学中心课表会话初始化返回认证跳转")
+        response.raise_for_status()
 
 
 def _default_fetch_courses(session):
     import bit_login
 
+    _prepare_course_session(session)
     return bit_login.jxzxehall.course(session).get_courses()
 
 

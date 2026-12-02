@@ -122,7 +122,7 @@ def fixture_snapshot():
     ]
     return {
         "schema_version": 2,
-        "app_version": "1.5.0",
+        "app_version": "1.5.1",
         "synced_at": now.isoformat(timespec="seconds"),
         "sync_interval_days": 1,
         "current_term": "2026-2027-1",
@@ -188,7 +188,7 @@ def status():
         "last_error": None,
         "notification_error": None,
         "cloud_status": "skipped",
-        "version": "1.5.0",
+        "version": "1.5.1",
     }
 
 
@@ -197,7 +197,7 @@ def update_check():
     now = datetime.now(TZ)
     return {
         "status": "ok",
-        "current_version": "1.5.0",
+        "current_version": "1.5.1",
         "latest_version": "v1.5.1",
         "update_available": True,
         "release_url": "https://github.com/MiniKirinCat/BIT_Class_Schedule/releases/tag/v1.5.1",
@@ -275,7 +275,7 @@ def diagnostics():
         "format": "next-class-diagnostics",
         "version": 1,
         "generated_at": now.isoformat(timespec="seconds"),
-        "app_version": "1.5.0",
+        "app_version": "1.5.1",
         "platform": {
             "system": "Windows",
             "release": "fixture",
@@ -306,6 +306,7 @@ def preflight():
         "keyring": {"available": True, "error": None},
         "network": {
             "sso": {"reachable": True, "status": 200, "error": None},
+            "course": {"reachable": True, "status": 302, "error": None},
             "webvpn": {"reachable": True, "status": 200, "error": None},
             "suggested": "auto",
         },

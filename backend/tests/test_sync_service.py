@@ -175,7 +175,7 @@ def test_room_change_notifies_once_and_clears_hash_after_no_change(tmp_path):
     assert notifier.messages[1][0] == "课表变动 · 1 处"
 
 
-def test_first_empty_is_anomaly_and_second_is_accepted(tmp_path):
+def test_consecutive_empty_results_keep_previous_snapshot(tmp_path):
     gateway = FakeGateway(fetched([ROW]))
     service, settings, snapshots, notifier = make_service(tmp_path, gateway)
     run(service)
@@ -190,8 +190,8 @@ def test_first_empty_is_anomaly_and_second_is_accepted(tmp_path):
     assert first.cloud_status == "skipped"
     assert snapshots.latest().id == baseline_id
     assert snapshots.latest().sessions[0].room == "A101"
-    assert notifier.messages[-1][0] == "课表同步失败"
-    assert "如果下次仍为空，将按空课表更新；否则会继续保留旧课表。" in notifier.messages[-1][1]
+    assert notifier.messages[-1][0] == "课表同步异常"
+    assert "若再次返回空课表，仍会保留旧课表" in notifier.messages[-1][1]
     assert settings.get("last_error_code") == "EMPTY_RESULT"
     assert settings.get("last_sync_error")
     assert settings.get_int("empty_streak", 0) == 1
@@ -201,15 +201,25 @@ def test_first_empty_is_anomaly_and_second_is_accepted(tmp_path):
     assert run_row["cloud_publish_status"] == "skipped"
 
     second = run(service)
-    assert second.status == "success"
-    assert second.message == "课表连续两次为空，已按空课表更新"
+    assert second.status == "anomaly"
+    assert second.error_code == "EMPTY_RESULT"
+    assert second.message == "教务系统连续返回空课表，已继续保留上次快照"
     latest = snapshots.latest()
-    assert latest.sessions == []
+    assert latest.id == baseline_id
+    assert latest.sessions[0].room == "A101"
     assert latest.is_baseline is True
-    assert notifier.messages[-1][0] == "课表变动 · 1 处"
-    assert "连续两次为空" in notifier.messages[-1][1]
-    assert settings.get_int("empty_streak", 0) == 0
-    assert settings.get_int("failure_streak", 0) == 0
+    assert notifier.messages[-1][0] == "课表同步异常"
+    assert "连续返回空课表" in notifier.messages[-1][1]
+    assert settings.get_int("empty_streak", 0) == 2
+    assert settings.get_int("failure_streak", 0) == 2
+    assert settings.get("last_error_code") == "EMPTY_RESULT"
+    assert snapshots.latest_sync_run()["status"] == "anomaly"
+
+    third = run(service)
+    assert third.status == "anomaly"
+    assert snapshots.latest().id == baseline_id
+    assert settings.get_int("empty_streak", 0) == 3
+    assert len(notifier.messages) == 2
 
 
 def test_term_rollover_is_one_baseline_notice(tmp_path):
@@ -516,7 +526,7 @@ def test_publisher_payload_shape_includes_changes_before_and_after(tmp_path):
 
     payload = publisher.payloads[0]
     assert payload["schema_version"] == 2
-    assert payload["app_version"] == "1.5.0"
+    assert payload["app_version"] == "1.5.1"
     assert payload["synced_at"] == NOW.isoformat(timespec="seconds")
     assert payload["sync_interval_days"] == 1
     assert payload["current_term"] == "2025-2026-1"

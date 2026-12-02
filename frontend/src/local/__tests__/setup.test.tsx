@@ -70,6 +70,7 @@ describe('SetupWizard', () => {
       keyring: { available: true, error: null },
       network: {
         sso: { reachable: true, status: 200, error: null },
+        course: { reachable: true, status: 302, error: null },
         webvpn: { reachable: false, status: null, error: 'blocked' },
         suggested: 'campus',
       },
@@ -85,7 +86,8 @@ describe('SetupWizard', () => {
     await userEvent.click(screen.getByRole('button', { name: '运行环境自检' }));
     expect(await screen.findByText(/Windows 凭据管理器：可用/)).toBeInTheDocument();
     expect(screen.getByText(/统一身份认证：可访问/)).toBeInTheDocument();
-    expect(screen.getByText(/WebVPN：不可访问/)).toBeInTheDocument();
+    expect(screen.getByText(/WebVPN：不可访问（校园网内可忽略）/)).toBeInTheDocument();
+    expect(screen.getByText(/教学中心直连：可响应/)).toBeInTheDocument();
   });
 
   it('saves and tests a Server酱 SendKey', async () => {

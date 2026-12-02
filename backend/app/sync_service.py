@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 from .change_detector import (
     change_set_hash,
     detect_changes,
-    empty_confirmed_event,
     format_change_message,
 )
 from .cloud import build_archive_payload, changes_payload
@@ -233,47 +232,37 @@ class SyncService:
         moment: datetime,
     ) -> SyncResult:
         empty_streak = self._settings.get_int("empty_streak", 0) + 1
+        self._settings.set_int("empty_streak", empty_streak)
+        failure_streak = self._settings.get_int("failure_streak", 0) + 1
+        self._settings.set_int("failure_streak", failure_streak)
         if empty_streak == 1:
-            self._settings.set_int("empty_streak", 1)
-            failure_streak = self._settings.get_int("failure_streak", 0) + 1
-            self._settings.set_int("failure_streak", failure_streak)
             message = "教务系统返回空课表，已保留上次快照"
-            self._settings.set("last_sync_error", message)
-            self._settings.set("last_error_code", "EMPTY_RESULT")
-            self._snapshots.finish_sync_run(
-                run_id,
-                finished_at=_iso(moment),
-                status="anomaly",
-                term=fetched.term,
-                course_count=0,
-                change_count=0,
-                error_code="EMPTY_RESULT",
-                error_message=message,
-                cloud_publish_status="skipped",
-            )
-            if failure_streak == 1:
-                self._send_notification(
-                    "课表同步失败",
-                    f"原因：{message}\n"
-                    "如果下次仍为空，将按空课表更新；否则会继续保留旧课表。",
-                )
-            return SyncResult(
-                status="anomaly",
-                message=message,
-                course_count=0,
-                change_count=0,
-                cloud_status="skipped",
-                error_code="EMPTY_RESULT",
-            )
-
-        return self._complete_success(
-            run_id=run_id,
-            fetched=fetched,
-            sessions=[],
-            changes=[empty_confirmed_event()],
-            is_baseline=True,
-            moment=moment,
-            message="课表连续两次为空，已按空课表更新",
+            detail = "请稍后重试；若再次返回空课表，仍会保留旧课表。"
+        else:
+            message = "教务系统连续返回空课表，已继续保留上次快照"
+            detail = "请检查教务系统课表页面或网络环境；恢复后会自动同步。"
+        self._settings.set("last_sync_error", message)
+        self._settings.set("last_error_code", "EMPTY_RESULT")
+        self._snapshots.finish_sync_run(
+            run_id,
+            finished_at=_iso(moment),
+            status="anomaly",
+            term=fetched.term,
+            course_count=0,
+            change_count=0,
+            error_code="EMPTY_RESULT",
+            error_message=message,
+            cloud_publish_status="skipped",
+        )
+        if failure_streak == 1 or empty_streak == 2:
+            self._send_notification("课表同步异常", f"原因：{message}\n{detail}")
+        return SyncResult(
+            status="anomaly",
+            message=message,
+            course_count=0,
+            change_count=0,
+            cloud_status="skipped",
+            error_code="EMPTY_RESULT",
         )
 
     def _complete_success(

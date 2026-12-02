@@ -10,6 +10,10 @@ from .security import redact
 
 TZ = ZoneInfo("Asia/Shanghai")
 SSO_URL = "https://sso.bit.edu.cn/cas/login"
+COURSE_URL = (
+    "https://jxzxehallapp.bit.edu.cn/"
+    "jwapp/sys/wdkbby/modules/jshkcb/dqxnxq.do"
+)
 WEBVPN_URL = "https://webvpn.bit.edu.cn/"
 
 
@@ -26,7 +30,12 @@ def _probe(client: httpx.Client, url: str) -> dict[str, Any]:
         response = client.get(url)
     except httpx.HTTPError as exc:
         return {"reachable": False, "status": None, "error": _safe(exc)}
-    return {"reachable": True, "status": response.status_code, "error": None}
+    reachable = 200 <= response.status_code < 400
+    return {
+        "reachable": reachable,
+        "status": response.status_code,
+        "error": None if reachable else f"HTTP {response.status_code}",
+    }
 
 
 def keyring_status(credentials) -> dict[str, Any]:
@@ -49,13 +58,14 @@ def run_preflight(
     )
     try:
         sso = _probe(client, SSO_URL)
+        course = _probe(client, COURSE_URL)
         webvpn = _probe(client, WEBVPN_URL)
     finally:
         if owns_client:
             client.close()
-    if sso["reachable"] and webvpn["reachable"]:
+    if course["reachable"] and webvpn["reachable"]:
         suggested = "auto"
-    elif sso["reachable"]:
+    elif course["reachable"]:
         suggested = "campus"
     elif webvpn["reachable"]:
         suggested = "webvpn"
@@ -66,6 +76,7 @@ def run_preflight(
         "keyring": keyring_status(credentials),
         "network": {
             "sso": sso,
+            "course": course,
             "webvpn": webvpn,
             "suggested": suggested,
         },

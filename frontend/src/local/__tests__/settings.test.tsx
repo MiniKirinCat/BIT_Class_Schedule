@@ -106,6 +106,7 @@ beforeEach(() => {
     keyring: { available: true, error: null },
     network: {
       sso: { reachable: true, status: 200, error: null },
+      course: { reachable: true, status: 302, error: null },
       webvpn: { reachable: true, status: 200, error: null },
       suggested: 'auto',
     },
